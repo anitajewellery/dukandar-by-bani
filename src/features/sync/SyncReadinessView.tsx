@@ -1,11 +1,16 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { db } from '../../db/database';
 import { useBusiness } from '../../contexts/BusinessContext';
 import { useToast } from '../../components/ui/Toast';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
-import { GoogleBackupCard } from './GoogleBackupCard';
+// Lazy-loaded: the Google backup card pulls in the Google Drive client
+// services, which should only download when a user actually opens the SYNC
+// tab — not as part of the SyncReadinessView chunk.
+const GoogleBackupCard = lazy(() =>
+    import('./GoogleBackupCard').then((m) => ({ default: m.GoogleBackupCard }))
+);  
 import { backupSnapshotService } from '../../services/backup/backupSnapshotService';
 import { googleBackupRestoreService } from '../../services/restore/googleBackupRestoreService';
 import {
@@ -277,7 +282,15 @@ export const SyncReadinessView: React.FC = () => {
       </div>
 
       {/* Google Cloud Backup (Phase 7A) */}
-      <GoogleBackupCard />
+      <Suspense
+        fallback={
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xs p-6 text-xs font-semibold text-slate-500">
+          Loading Google backup…
+          </div>
+        }
+        >
+        <GoogleBackupCard />
+      </Suspense>
 
       {/* Local Tables Record Counts */}
       <div className="bg-white rounded-3xl border border-slate-200 shadow-xs p-6 space-y-4">
