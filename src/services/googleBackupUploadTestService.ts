@@ -692,5 +692,114 @@ export const runGoogleBackupUploadTestSuite = async (): Promise<GoogleUploadTest
     };
   });
 
+  // Test 27: Remote BackupIndex verification passes on matching read-back rows
+  await runTest('Upload Test 27: Remote verification accepts a BackupIndex read-back that matches the snapshot', async () => {
+    const bId = await createBusiness('UT27');
+    await itemRepository.createItem(bId, { name: 'Verify Item', type: 'PRODUCT', unit: 'pcs', sellingPrice: 75, openingStock: 3, trackInventory: true, isActive: true });
+    await customerRepository.createCustomer(bId, { name: 'Verify Customer', isActive: true });
+
+    const snap = await backupSnapshotService.createBackupSnapshot(bId);
+    const indexTab = googleSheetsMapper.mapBackupIndex(snap);
+
+    // Simulate the values.get read-back of BackupIndex!A1:I: headers + rows.
+    const readBackRows: any[][] = [indexTab.headers, ...indexTab.rows];
+    const verification = googleBackupUploaderService.verifyRemoteBackupIndex(readBackRows, snap);
+
+    const passed = verification.isValid && verification.errors.length === 0;
+    return {
+      passed,
+      message: `Matching read-back verified: ${indexTab.rows.length} index rows, 0 errors.`,
+      details: { rowCount: indexTab.rows.length, errors: verification.errors },
+    };
+  });
+
+  // Test 28: Remote BackupIndex verification rejects a tampered record checksum
+  await runTest('Upload Test 28: Remote verification rejects a BackupIndex read-back with a tampered record checksum', async () => {
+    const bId = await createBusiness('UT28');
+    await itemRepository.createItem(bId, { name: 'Tamper Item', type: 'PRODUCT', unit: 'pcs', sellingPrice: 60, openingStock: 2, trackInventory: true, isActive: true });
+
+    const snap = await backupSnapshotService.createBackupSnapshot(bId);
+    const indexTab = googleSheetsMapper.mapBackupIndex(snap);
+
+    // Tamper with one record checksum, as a silently corrupted write would.
+    const tamperedRows: any[][] = [indexTab.headers, ...indexTab.rows.map((r) => [...r])];
+    const itemRow = tamperedRows.find((r) => r[1] === 'item');
+    if (itemRow) itemRow[8] = '{"tampered":true}';
+
+    const verification = googleBackupUploaderService.verifyRemoteBackupIndex(tamperedRows, snap);
+
+    const passed =
+      !verification.isValid &&
+      verification.errors.some((e) => e.includes('checksum mismatch'));
+    return {
+      passed,
+      message: 'Tampered record checksum correctly rejected by remote verification.',
+      details: { errors: verification.errors },
+    };
+  });
+
+  // Test 29: Remote BackupIndex verification rejects a missing row
+  await runTest('Upload Test 29: Remote verification rejects a BackupIndex read-back with a missing row', async () => {
+    const bId = await createBusiness('UT29');
+    await itemRepository.createItem(bId, { name: 'Missing Item', type: 'PRODUCT', unit: 'pcs', sellingPrice: 40, openingStock: 1, trackInventory: true, isActive: true });
+    await customerRepository.createCustomer(bId, { name: 'Missing Customer', isActive: true });
+
+    const snap = await backupSnapshotService.createBackupSnapshot(bId);
+    const indexTab = googleSheetsMapper.mapBackupIndex(snap);
+
+    // Drop one data row, as a silently partial write would.
+    const shortRows: any[][] = [indexTab.headers, ...indexTab.rows.slice(0, -1)];
+    const verification = googleBackupUploaderService.verifyRemoteBackupIndex(shortRows, snap);
+
+    const passed =
+      !verification.isValid &&
+      verification.errors.some((e) => e.includes('row count mismatch') || e.includes('missing the row'));
+    return {
+      passed,
+      message: 'Missing index row correctly rejected by remote verification.',
+      details: { errors: verification.errors },
+    };
+  });
+
+  // Test 30: Remote BackupMeta verification passes on a matching row
+  await runTest('Upload Test 30: Remote verification accepts a BackupMeta read-back that matches the snapshot', async () => {
+    const bId = await createBusiness('UT30');
+    const snap = await backupSnapshotService.createBackupSnapshot(bId);
+    const uploadedAt = '2026-08-25T17:30:00.000Z';
+
+    const metaTab = googleSheetsMapper.mapBackupMeta(snap.metadata, uploadedAt, 'VERIFIED');
+    const readBackRows: any[][] = [metaTab.headers, ...metaTab.rows];
+    const verification = googleBackupUploaderService.verifyRemoteBackupMetaRow(readBackRows, snap, 'sheet-30');
+
+    const passed = verification.isValid && verification.errors.length === 0;
+    return {
+      passed,
+      message: 'Matching BackupMeta row verified: checksum, totalRecords and record counts all match.',
+      details: { errors: verification.errors },
+    };
+  });
+
+  // Test 31: Remote BackupMeta verification rejects a mismatched checksum
+  await runTest('Upload Test 31: Remote verification rejects a BackupMeta read-back with a mismatched checksum', async () => {
+    const bId = await createBusiness('UT31');
+    const snap = await backupSnapshotService.createBackupSnapshot(bId);
+    const uploadedAt = '2026-08-25T17:30:00.000Z';
+
+    const metaTab = googleSheetsMapper.mapBackupMeta(snap.metadata, uploadedAt, 'VERIFIED');
+    const tamperedRows: any[][] = [metaTab.headers, ...metaTab.rows.map((r) => [...r])];
+    tamperedRows[1][12] = `sha256:${'0'.repeat(64)}`;
+
+    const verification = googleBackupUploaderService.verifyRemoteBackupMetaRow(tamperedRows, snap, 'sheet-31');
+
+    const passed =
+      !verification.isValid &&
+      verification.errors.some((e) => e.includes('checksum mismatch'));
+    return {
+      passed,
+      message: 'Mismatched BackupMeta checksum correctly rejected by remote verification.',
+      details: { errors: verification.errors },
+    };
+  });
+
   return results;
 };
