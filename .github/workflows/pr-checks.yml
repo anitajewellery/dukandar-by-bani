@@ -38,6 +38,9 @@ jobs:
       - name: Run local file restore and PIN test suite
         run: npm run test:file-restore
 
+      - name: Run update re-offer test suite
+        run: npm run test:update-reoffer
+
       - name: Build production bundle
         run: npm run build
       - name: Check bundle budget (entry ≤ 500 kB, any chunk ≤ 150 kB)

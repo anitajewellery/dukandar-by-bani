@@ -1,18 +1,94 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
+import {
+  SW_REOFFER_AFTER_DISMISS_MS,
+  SW_REOFFER_FOCUS_GRACE_MS,
+  resolveReofferDelayMs,
+  shouldReofferUpdate,
+} from './updateReoffer';
 
 export const SW_UPDATE_EVENT = 'dukandar:sw-update-available';
+
+// Re-offer delays (see updateReoffer.ts for the policy). VITE_SW_REOFFER_MS
+// / VITE_SW_FOCUS_GRACE_MS override them — test hook for the PR 5 proof.
+const REOFFER_DELAY_MS = resolveReofferDelayMs(
+  import.meta.env.VITE_SW_REOFFER_MS,
+  SW_REOFFER_AFTER_DISMISS_MS,
+);
+const FOCUS_GRACE_MS = resolveReofferDelayMs(
+  import.meta.env.VITE_SW_FOCUS_GRACE_MS,
+  SW_REOFFER_FOCUS_GRACE_MS,
+);
 
 /**
  * Banner shown when a new service worker has installed and is waiting.
  * The user chooses when to update, so the app never reloads mid-work.
  * "Update now" tells the waiting worker to take over, then reloads once
  * the new worker controls the page.
+ *
+ * Dismissing (Later / X) does not lose the update: it is re-offered
+ * 30 minutes later, and when the tab regains focus after a 10-minute
+ * grace. The update is never forced — see updateReoffer.ts.
  */
 export const UpdatePrompt: React.FC = () => {
   const [visible, setVisible] = useState(false);
   const registrationRef = useRef<ServiceWorkerRegistration | null>(null);
   const reloadingRef = useRef(false);
+  const dismissedAtRef = useRef<number | null>(null);
+  const reofferTimerRef = useRef<number | null>(null);
+
+  // Show the banner again if a worker is still waiting. Used by the
+  // re-offer timer and the focus re-offer after a dismiss.
+  const showIfWaiting = useCallback(async () => {
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (registration?.waiting && navigator.serviceWorker.controller) {
+        registrationRef.current = registration;
+        setVisible(true);
+      }
+    } catch {
+      // No registration (e.g. dev mode) — nothing to offer.
+    }
+  }, []);
+
+  const handleDismiss = useCallback(() => {
+    dismissedAtRef.current = Date.now();
+    setVisible(false);
+    // Re-offer later — the update is never lost by dismissing it.
+    if (reofferTimerRef.current !== null) {
+      window.clearTimeout(reofferTimerRef.current);
+    }
+    reofferTimerRef.current = window.setTimeout(() => {
+      void showIfWaiting();
+    }, REOFFER_DELAY_MS);
+  }, [showIfWaiting]);
+
+  // Re-offer when the user comes back to the tab after dismissing, once
+  // the focus grace has passed. The timer above covers the stay-in-tab
+  // case; this covers the switch-away-and-back case.
+  useEffect(() => {
+    const onReturn = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (
+        shouldReofferUpdate(dismissedAtRef.current, Date.now(), FOCUS_GRACE_MS)
+      ) {
+        if (reofferTimerRef.current !== null) {
+          window.clearTimeout(reofferTimerRef.current);
+          reofferTimerRef.current = null;
+        }
+        void showIfWaiting();
+      }
+    };
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('focus', onReturn);
+    return () => {
+      document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('focus', onReturn);
+      if (reofferTimerRef.current !== null) {
+        window.clearTimeout(reofferTimerRef.current);
+      }
+    };
+  }, [showIfWaiting]);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -88,7 +164,7 @@ export const UpdatePrompt: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setVisible(false)}
+              onClick={handleDismiss}
               className="text-xs font-semibold text-slate-300 hover:text-white px-3 h-9 rounded-lg transition-colors"
             >
               Later
@@ -97,7 +173,7 @@ export const UpdatePrompt: React.FC = () => {
         </div>
         <button
           type="button"
-          onClick={() => setVisible(false)}
+          onClick={handleDismiss}
           className="text-slate-400 hover:text-white p-0.5 rounded transition-colors"
           aria-label="Dismiss update prompt"
         >
