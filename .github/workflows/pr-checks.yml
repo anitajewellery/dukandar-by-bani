@@ -40,8 +40,8 @@ jobs:
 
       - name: Run update re-offer test suite
         run: npm run test:update-reoffer
-    - name: Run PIN recovery test suite
-      run: npm run test:pin-recovery
+      - name: Run PIN recovery test suite
+        run: npm run test:pin-recovery
 
       - name: Build production bundle
         run: npm run build
