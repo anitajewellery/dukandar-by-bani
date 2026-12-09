@@ -341,7 +341,8 @@ export const SyncReadinessView: React.FC = () => {
           <code className="bg-slate-100 px-1.5 py-0.5 rounded text-blue-700 font-mono text-xs">version</code> counters,{' '}
           <code className="bg-slate-100 px-1.5 py-0.5 rounded text-blue-700 font-mono text-xs">createdByDeviceId</code>, and{' '}
           <code className="bg-slate-100 px-1.5 py-0.5 rounded text-blue-700 font-mono text-xs">isDeleted</code> soft-deletion flags.
-          When Google Sheets sync is connected in the next phase, local records will safely export and resolve multi-device update inboxes without data loss.
+          Google Sheets backup is connected, so local records export to your private backup spreadsheet.
+          Multi-device sync — resolving update inboxes across devices without data loss — is still to come.
         </p>
 
         <div className="pt-2 flex flex-wrap gap-3">
