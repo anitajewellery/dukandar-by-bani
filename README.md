@@ -7,7 +7,7 @@
 [![React](https://img.shields.io/badge/React-19.0+-61dafb.svg)](https://react.dev/)
 [![Dexie.js](https://img.shields.io/badge/Dexie.js-IndexedDB-orange.svg)](https://dexie.org/)
 [![Vite](https://img.shields.io/badge/Vite-6.0+-646cff.svg)](https://vitejs.dev/)
-[![Status: 288 Passing Tests](https://img.shields.io/badge/Tests-288%20Passing-brightgreen.svg)]()
+[![Status: 302 Passing Tests](https://img.shields.io/badge/Tests-302%20Passing-brightgreen.svg)]()
 
 ---
 
@@ -67,7 +67,7 @@ Built with an **Offline-First Architecture**, the application treats your local 
 - **State Management & Contexts**: React Context + Custom Domain Hooks
 - **Icons**: Lucide React
 - **Build Tool**: Vite 6
-- **Testing Engine**: Built-in 288-scenario verification suites (231 integrity + 8 cash drawer + 8 purchase POS + 29 file restore + 12 update re-offer)
+- **Testing Engine**: Built-in 302-scenario verification suites (231 integrity + 8 cash drawer + 8 purchase POS + 29 file restore + 12 update re-offer + 14 PIN recovery)
 
 ---
 
@@ -102,10 +102,10 @@ npm run dev
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ### 5. Run Verification Test Suite
-To run the complete 288-test verification suites (231 integrity + 8 cash drawer + 8 purchase POS + 29 file restore + 12 update re-offer):
+To run the complete 302-test verification suites (231 integrity + 8 cash drawer + 8 purchase POS + 29 file restore + 12 update re-offer + 14 PIN recovery):
 ```bash
 npm test
-# or run a single suite: npm run test:integrity / npm run test:cash-drawer / npm run test:purchase-pos / npm run test:file-restore / npm run test:update-reoffer
+# or run a single suite: npm run test:integrity / npm run test:cash-drawer / npm run test:purchase-pos / npm run test:file-restore / npm run test:update-reoffer / npm run test:pin-recovery
 ```
 
 ### 6. Build for Production
@@ -120,6 +120,13 @@ npm run build
 - **Zero Cloud Leakage**: Your customers, prices, profit margins, and transactions are stored solely on your device.
 - **Zero Client Secrets**: No API secrets or private keys are bundled into client-side JavaScript.
 - **Sandboxed Execution**: Backups operate strictly on user-consented, private Google Drive files without accessing external files.
+
+### 🔑 Privacy PIN
+
+- The optional 4-digit Privacy PIN (F9 / Alt+H, or the Privacy Mode toggle) hides the screen at the counter. The PIN itself is never stored — only a salted SHA-256 hash on the device.
+- **Forgot your PIN?** After 7 incorrect attempts on the lock screen, a "Forgot PIN? Reset with Store Name" link appears. Enter your exact registered store name (case does not matter, extra spaces are ignored) to clear the PIN — the create-PIN screen then opens and a new PIN must be set. The old PIN stops working immediately.
+- A reset clears **only the PIN**. Your business, items, customers, sales, and settings are untouched.
+- Note: the failed-attempt counter resets if the page is reloaded, so the link appears again only after 7 more incorrect attempts.
 
 ---
 
