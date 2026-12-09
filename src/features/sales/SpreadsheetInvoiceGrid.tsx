@@ -184,7 +184,12 @@ export const SpreadsheetInvoiceGrid: React.FC<SpreadsheetInvoiceGridProps> = ({
     const timer = setTimeout(() => {
       itemInputRefs.current[0]?.focus();
       setActiveSearchRowIndex(0);
-      setSearchQuery('');
+      // Keep a restored line's name visible: after a reload (e.g. applying
+      // a service-worker update) row 1 already holds an item, and blanking
+      // the search box made the invoice look empty-named even though the
+      // draft — totals included — was intact. A fresh blank row has no
+      // name, so this is still '' there.
+      setSearchQuery(cart[0]?.name || '');
     }, 60);
     return () => clearTimeout(timer);
   }, []);
