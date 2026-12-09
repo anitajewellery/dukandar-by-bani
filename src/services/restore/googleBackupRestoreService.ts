@@ -17,6 +17,7 @@ import { crossDomainReconciliationService, type ReconciliationReport } from '../
 import type { BusinessBackupSnapshot } from '../../types/backup';
 import type { RestoreProgress, RestoreExecutionResult, RestoreHistoryEntry } from '../../types/restore';
 import { generateUniqueId } from '../../utils/id';
+import type { Table } from 'dexie';
 
 export class GoogleBackupRestoreService {
   /**
@@ -61,6 +62,47 @@ export class GoogleBackupRestoreService {
     ];
 
     await db.transaction('rw', allTables, async () => {
+      // Collect the ids of every record this business currently holds, BEFORE
+      // deleting anything. SyncMetadata rows carry no businessId — they are
+      // keyed by the record they track — so this is the only way to find the
+      // rows belonging to this business. (The business record itself is
+      // keyed by the businessId.)
+      const liveRecordIds = new Set<string>([targetBusinessId]);
+      const businessScopedTables: Array<Table<any, any>> = [
+        db.items,
+        db.customers,
+        db.suppliers,
+        db.sales,
+        db.saleLines,
+        db.saleReturns,
+        db.saleReturnLines,
+        db.saleVoids,
+        db.payments,
+        db.paymentAllocations,
+        db.paymentReversals,
+        db.refunds,
+        db.purchases,
+        db.purchaseLines,
+        db.purchaseReturns,
+        db.purchaseReturnLines,
+        db.purchaseVoids,
+        db.supplierPayments,
+        db.supplierPaymentAllocations,
+        db.supplierPaymentReversals,
+        db.refundsReceived,
+        db.stockMovements,
+        db.financialAccounts,
+        db.financialMovements,
+        db.expenseCategories,
+        db.expenses,
+        db.expenseReversals,
+        db.accountTransfers,
+        db.accountTransferReversals,
+      ];
+      for (const table of businessScopedTables) {
+        const ids = await table.where('businessId').equals(targetBusinessId).primaryKeys();
+        for (const id of ids) liveRecordIds.add(String(id));
+      }
       // 1. Delete existing business-scoped records
       await Promise.all([
         db.businesses.where('id').equals(targetBusinessId).delete(),
@@ -95,11 +137,14 @@ export class GoogleBackupRestoreService {
         db.accountTransferReversals.where('businessId').equals(targetBusinessId).delete(),
       ]);
 
-      // Remove sync metadata belonging to target business records
-      const syncIdsToDelete = snapshot.syncMetadata.map((s) => s.id);
-      if (syncIdsToDelete.length > 0) {
-        await db.syncMetadata.bulkDelete(syncIdsToDelete);
-      }
+      // Remove sync metadata for every record this business held — not just
+      // the ids in the incoming snapshot. The old code deleted only the
+      // snapshot's ids, which left orphan rows behind for records created
+      // after the backup was taken (their records were deleted above, but
+      // their sync rows survived, pointing at records that no longer exist).
+      // Record ids are unique across businesses, so this cannot touch
+      // another business's sync rows.
+      await db.syncMetadata.where('recordId').anyOf([...liveRecordIds]).delete();
 
       // 2. Insert restored records in dependency-safe order
       if (snapshot.businesses.length > 0) {

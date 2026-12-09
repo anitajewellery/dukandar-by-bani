@@ -14,8 +14,11 @@ import { db } from '../../db/database';
 import { googleAuthService } from './googleAuthService';
 import { googleSheetsService, GoogleSheetsApiError } from './googleSheetsService';
 import { googleBackupService } from './googleBackupService';
+import { googleBackupDiscoveryService } from './googleBackupDiscoveryService';
 import { googleSheetsMapper, type TabData } from './googleSheetsMapper';
 import { backupSnapshotService } from '../backup/backupSnapshotService';
+import { stringifyCanonical } from '../../utils/canonicalJson';
+import type { BusinessBackupSnapshot } from '../../types/backup';
 import type {
   GoogleBackupUploadProgress,
   GoogleBackupUploadResult,
@@ -85,6 +88,102 @@ export class GoogleBackupUploaderService {
         throw err;
       }
     }
+  }
+
+
+  /**
+   * Verifies the BackupIndex rows read back from the spreadsheet against the
+   * snapshot they were written from: the data row count and every row's
+   * (recordType, recordId, recordChecksum) triple must match exactly.
+   *
+   * Pure function of its inputs (no network, no DB) so it is unit-testable.
+   * `indexRows` is the raw values.get result for `BackupIndex!A1:I`, header
+   * row included when present.
+   */
+  verifyRemoteBackupIndex(
+    indexRows: any[][],
+    snapshot: BusinessBackupSnapshot
+  ): { isValid: boolean; errors: string[] } {
+    const errors: string[] = [];
+    const expected = googleSheetsMapper.mapBackupIndex(snapshot);
+
+    // Skip the header row (first cell 'backupId'); data rows carry the backup id.
+    const dataRows = (indexRows || []).filter(
+      (row) => row && row.length > 0 && String(row[0] ?? '') !== 'backupId'
+    );
+
+    if (dataRows.length !== expected.rows.length) {
+      errors.push(
+        `BackupIndex row count mismatch: remote has ${dataRows.length} data rows, snapshot expects ${expected.rows.length}.`
+      );
+    }
+
+    // Expected checksums keyed by recordType:recordId, computed exactly the
+    // way the mapper computed them at write time.
+    const expectedByKey = new Map<string, string>();
+    for (const row of expected.rows) {
+      expectedByKey.set(`${String(row[1])}:${String(row[2])}`, String(row[8]));
+    }
+
+    const seenKeys = new Set<string>();
+    for (const row of dataRows) {
+      const key = `${String(row[1] ?? '')}:${String(row[2] ?? '')}`;
+      seenKeys.add(key);
+      const expectedChecksum = expectedByKey.get(key);
+      if (expectedChecksum === undefined) {
+        errors.push(`BackupIndex has an unexpected row for ${key} that is not in the snapshot.`);
+        continue;
+      }
+      if (String(row[8] ?? '') !== expectedChecksum) {
+        errors.push(`BackupIndex record checksum mismatch for ${key}.`);
+      }
+    }
+    for (const key of expectedByKey.keys()) {
+      if (!seenKeys.has(key)) {
+        errors.push(`BackupIndex is missing the row for ${key} present in the snapshot.`);
+      }
+    }
+
+    return { isValid: errors.length === 0, errors };
+  }
+
+  /**
+   * Verifies the BackupMeta row for this backup, read back after the
+   * VERIFIED append, against the snapshot metadata: checksum, totalRecords
+   * and the per-collection record counts must match exactly.
+   *
+   * Pure function of its inputs (no network, no DB) so it is unit-testable.
+   * `metaRows` is the raw values.get result for `BackupMeta!A1:N`.
+   */
+  verifyRemoteBackupMetaRow(
+    metaRows: any[][],
+    snapshot: BusinessBackupSnapshot,
+    spreadsheetId: string
+  ): { isValid: boolean; errors: string[] } {
+    const errors: string[] = [];
+    const meta = snapshot.metadata;
+    const parsed = (metaRows || [])
+      .map((row) => googleBackupDiscoveryService.parseBackupMetaRow(row, spreadsheetId, meta.businessId))
+      .find((p) => p !== null && p.backupId === meta.backupId);
+
+    if (!parsed) {
+      errors.push(`BackupMeta has no row for backup ${meta.backupId} after the VERIFIED append.`);
+      return { isValid: false, errors };
+    }
+    if (parsed.checksum !== meta.checksum) {
+      errors.push(
+        `BackupMeta checksum mismatch for backup ${meta.backupId}: remote ${parsed.checksum}, snapshot ${meta.checksum}.`
+      );
+    }
+    if (parsed.totalRecords !== meta.totalRecords) {
+      errors.push(
+        `BackupMeta totalRecords mismatch for backup ${meta.backupId}: remote ${parsed.totalRecords}, snapshot ${meta.totalRecords}.`
+      );
+    }
+    if (stringifyCanonical(parsed.recordCounts) !== stringifyCanonical(meta.recordCounts)) {
+      errors.push(`BackupMeta recordCounts mismatch for backup ${meta.backupId}.`);
+    }
+    return { isValid: errors.length === 0, errors };
   }
 
   /**
@@ -269,6 +368,10 @@ export class GoogleBackupUploaderService {
       }
 
       // Step 6: Remote Verification & Record Final VERIFIED Status
+      // Read back what was just written and compare it against the snapshot
+      // BEFORE recording VERIFIED. The old code read BackupMeta here and
+      // discarded the result, so a silent partial/corrupt write would still
+      // be marked VERIFIED.
       notify({
         stage: 'VERIFYING',
         processedRecords: totalRecords,
@@ -278,11 +381,20 @@ export class GoogleBackupUploaderService {
       });
 
       readRequests++;
-      const remoteMetaRows = await this.executeWithRetry(
-        () => googleSheetsService.readSheetValues(accessToken, spreadsheetId!, 'BackupMeta!A1:N'),
-        'readBackupMetaForVerification',
+      // 6a. Verify the entity data via the BackupIndex read-back: the row
+      // count and every per-record checksum must match the snapshot. On
+      // mismatch, throw — the catch below records FAILED instead of
+      // VERIFIED and the error surfaces to the user.
+      const remoteIndexRows = await this.executeWithRetry(
+        () => googleSheetsService.readSheetValues(accessToken, spreadsheetId!, 'BackupIndex!A1:I'),
+        'readBackupIndexForVerification',
         countRetry
       );
+
+      const indexVerification = this.verifyRemoteBackupIndex(remoteIndexRows, snapshot);
+      if (!indexVerification.isValid) {
+        throw new Error(`Remote backup verification failed: ${indexVerification.errors.join('; ')}`);
+      }
 
       // Append final VERIFIED record in BackupMeta in ONE append request
       const metaVerified = googleSheetsMapper.mapBackupMeta(
@@ -303,6 +415,21 @@ export class GoogleBackupUploaderService {
         'appendBackupMetaVerified',
         countRetry
       );
+
+      // 6b. Confirm the VERIFIED row landed: read BackupMeta back and
+      // compare this backup's row (checksum + totalRecords + record counts)
+      // against the snapshot metadata.
+      readRequests++;
+      const remoteMetaRows = await this.executeWithRetry(
+        () => googleSheetsService.readSheetValues(accessToken, spreadsheetId!, 'BackupMeta!A1:N'),
+        'readBackupMetaForVerification',
+        countRetry
+      );
+
+      const metaVerification = this.verifyRemoteBackupMetaRow(remoteMetaRows, snapshot, spreadsheetId!);
+      if (!metaVerification.isValid) {
+        throw new Error(`Remote backup verification failed: ${metaVerification.errors.join('; ')}`);
+      }
 
       // Step 7: Save Local Successful Backup State
       const successInfo: LastSuccessfulBackupInfo = {
