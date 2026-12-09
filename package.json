@@ -17,7 +17,7 @@
     "test:cash-drawer": "tsx src/scripts/testCashDrawer.ts",
     "test:purchase-pos": "tsx src/scripts/testPurchasePOS.ts",
     "test:file-restore": "tsx src/scripts/testLocalFileRestore.ts",
-  "test:update-reoffer": "tsx src/scripts/testUpdateReoffer.ts"
+    "test:update-reoffer": "tsx src/scripts/testUpdateReoffer.ts"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
