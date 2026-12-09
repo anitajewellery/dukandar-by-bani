@@ -617,5 +617,56 @@ export const runGoogleBackupRestoreTestSuite = async (): Promise<RestoreTestResu
     };
   });
 
+  // Test 21: Restore over diverged data leaves no orphaned syncMetadata rows
+  await runTest('Restore Test 21: Restoring over diverged data removes syncMetadata for records created after the backup', async () => {
+    const bId = await createBusiness('RT21');
+    await itemRepository.createItem(bId, { name: 'Item RT21', type: 'PRODUCT', unit: 'pcs', sellingPrice: 100, openingStock: 10, trackInventory: true, isActive: true });
+    await customerRepository.createCustomer(bId, { name: 'Customer RT21', isActive: true });
+
+    // Snapshot at State 1
+    const snapshot = await backupSnapshotService.createBackupSnapshot(bId);
+    const snapshotSyncCount = snapshot.syncMetadata.length;
+    const snapshotSyncRecordIds = new Set(snapshot.syncMetadata.map((s) => s.recordId));
+
+    // State 2: add an item (and its opening-stock movement) after the backup
+    const divergedItem = await itemRepository.createItem(bId, { name: 'Item RT21 Diverged', type: 'PRODUCT', unit: 'pcs', sellingPrice: 50, openingStock: 5, trackInventory: true, isActive: true });
+    const divergedMovement = await db.stockMovements.where('itemId').equals(divergedItem.id).first();
+    const divergedItemSyncBefore = await db.syncMetadata.where('recordId').equals(divergedItem.id).first();
+    const divergedMovementSyncBefore = divergedMovement
+      ? await db.syncMetadata.where('recordId').equals(divergedMovement.id).first()
+      : null;
+
+    const checkIds = [...snapshotSyncRecordIds, divergedItem.id];
+    if (divergedMovement) checkIds.push(divergedMovement.id);
+    const syncBefore = await db.syncMetadata.where('recordId').anyOf(checkIds).count();
+
+    // Restore back to Snapshot 1
+    const restoreRes = await googleBackupRestoreService.executeRestore(bId, snapshot);
+
+    const syncAfter = await db.syncMetadata.where('recordId').anyOf([...snapshotSyncRecordIds]).count();
+    const divergedItemSyncAfter = await db.syncMetadata.where('recordId').equals(divergedItem.id).first();
+    const divergedMovementSyncAfter = divergedMovement
+      ? await db.syncMetadata.where('recordId').equals(divergedMovement.id).first()
+      : null;
+    const itemsAfter = await db.items.where('businessId').equals(bId).toArray();
+
+    const passed =
+      restoreRes.success &&
+      divergedItemSyncBefore !== undefined &&
+      snapshotSyncRecordIds.size === snapshotSyncCount &&
+      syncBefore === snapshotSyncCount + (divergedMovementSyncBefore ? 2 : 1) &&
+      syncAfter === snapshotSyncCount &&
+      divergedItemSyncAfter === undefined &&
+      divergedMovementSyncAfter === undefined &&
+      itemsAfter.length === 1 &&
+      itemsAfter[0].name === 'Item RT21';
+
+    return {
+      passed,
+      message: 'Restore removed the sync rows for post-backup records; syncMetadata matches the snapshot exactly.',
+      details: { snapshotSyncCount, syncBefore, syncAfter },
+    };
+  });
+
   return results;
 };
