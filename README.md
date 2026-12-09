@@ -7,7 +7,7 @@
 [![React](https://img.shields.io/badge/React-19.0+-61dafb.svg)](https://react.dev/)
 [![Dexie.js](https://img.shields.io/badge/Dexie.js-IndexedDB-orange.svg)](https://dexie.org/)
 [![Vite](https://img.shields.io/badge/Vite-6.0+-646cff.svg)](https://vitejs.dev/)
-[![Status: 247 Passing Tests](https://img.shields.io/badge/Tests-247%20Passing-brightgreen.svg)]()
+[![Status: 276 Passing Tests](https://img.shields.io/badge/Tests-276%20Passing-brightgreen.svg)]()
 
 ---
 
@@ -67,7 +67,7 @@ Built with an **Offline-First Architecture**, the application treats your local 
 - **State Management & Contexts**: React Context + Custom Domain Hooks
 - **Icons**: Lucide React
 - **Build Tool**: Vite 6
-- **Testing Engine**: Built-in 247-scenario verification suites (231 integrity + 8 cash drawer + 8 purchase POS)
+- **Testing Engine**: Built-in 276-scenario verification suites (231 integrity + 8 cash drawer + 8 purchase POS + 29 file restore)
 
 ---
 
@@ -102,10 +102,10 @@ npm run dev
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ### 5. Run Verification Test Suite
-To run the complete 247-test verification suites (231 integrity + 8 cash drawer + 8 purchase POS):
+To run the complete 276-test verification suites (231 integrity + 8 cash drawer + 8 purchase POS + 29 file restore):
 ```bash
 npm test
-# or run a single suite: npm run test:integrity / npm run test:cash-drawer / npm run test:purchase-pos
+# or run a single suite: npm run test:integrity / npm run test:cash-drawer / npm run test:purchase-pos / npm run test:file-restore
 ```
 
 ### 6. Build for Production
