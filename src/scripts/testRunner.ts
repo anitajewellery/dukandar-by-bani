@@ -105,7 +105,7 @@ async function main() {
     else failedCount++;
   }
 
-  console.log('\n--- SECTION 7: PHASE 7B-2 GOOGLE BACKUP UPLOAD & QUOTA OPTIMIZATION TESTS (1 - 26) ---');
+  console.log('\n--- SECTION 7: PHASE 7B-2 GOOGLE BACKUP UPLOAD & QUOTA OPTIMIZATION TESTS (1 - 31) ---');
   const uploadResults = await runGoogleBackupUploadTestSuite();
 
   for (const r of uploadResults) {
@@ -141,7 +141,7 @@ async function main() {
     else failedCount++;
   }
 
-  console.log('\n--- SECTION 10: PHASE 7C-3 SAFE RESTORE & RECONCILIATION TESTS (1 - 20) ---');
+  console.log('\n--- SECTION 10: PHASE 7C-3 SAFE RESTORE & RECONCILIATION TESTS (1 - 21) ---');
   const restoreResults = await runGoogleBackupRestoreTestSuite();
 
   for (const r of restoreResults) {
