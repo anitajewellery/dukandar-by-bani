@@ -289,7 +289,7 @@ export const SyncReadinessView: React.FC = () => {
           </div>
         }
         >
-      <GoogleBackupCard />
+        <GoogleBackupCard />
       </Suspense>
 
       {/* Local Tables Record Counts */}
