@@ -12,12 +12,15 @@ const GoogleBackupCard = lazy(() =>
     import('./GoogleBackupCard').then((m) => ({ default: m.GoogleBackupCard }))
 );  
 import { backupSnapshotService } from '../../services/backup/backupSnapshotService';
+import { backupReminderService } from '../../services/backup/backupReminderService';
+import { BackupReminderBanner } from '../../components/ui/BackupReminderBanner';
 import { googleBackupRestoreService } from '../../services/restore/googleBackupRestoreService';
 import {
   parseBackupFileText,
   LEGACY_EXPORT_MESSAGE,
 } from '../../services/restore/localBackupFileService';
 import { formatDateTime } from '../../utils/formatters';
+import { formatBytes } from '../../services/storagePersistenceService';
 import type { BusinessBackupSnapshot, BackupSummary } from '../../types/backup';
 import {
   Database,
@@ -136,31 +139,32 @@ export const SyncReadinessView: React.FC = () => {
   // Google Drive backup uses, and the only format Restore accepts. The old
   // ad-hoc export silently omitted returns, voids, refunds, reversals and
   // allocations and mixed every business on the device into one file.
-  const handleExportBackup = async () => {
-    if (!business) {
-      showError('No active business to export');
-      return;
-    }
-    try {
-      const snapshot = await backupSnapshotService.createBackupSnapshot(business.id);
-      const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const downloadAnchor = document.createElement('a');
-      downloadAnchor.setAttribute('href', url);
-      const safeName = business.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-      downloadAnchor.setAttribute(
-        'download',
-        `dukandar-backup-${safeName}-${new Date().toISOString().slice(0, 10)}.json`
-      );
-      document.body.appendChild(downloadAnchor);
-      downloadAnchor.click();
-      downloadAnchor.remove();
-      URL.revokeObjectURL(url);
-      showSuccess('Full backup exported — every record type, with integrity checksum');
-    } catch (err: any) {
-      showError(err?.message || 'Failed to export database');
-    }
-  };
+  // The export runs through the backup-reminder service (Gap 6) so every
+    // successful export is recorded for the reminder, the snooze count is
+    // reset, and a storage-shortage warning names both numbers instead of
+    // starting a download that will fail.
+    const [exportWarning, setExportWarning] = useState<string | null>(null);
+    const handleExportBackup = async () => {
+        if (!business) {
+            showError('No active business to export');
+            return;
+        }
+        setExportWarning(null);
+        const res = await backupReminderService.exportLocalBackup(business.id, business.name);
+        if (res.ok) {
+            showSuccess(
+                'Full backup exported — every record type, with integrity checksum. ' +
+                'Move the file to Google Drive, a pen drive, or another phone — a backup on this device alone does not protect you.',
+                );
+        } else if ('quotaBlocked' in res && res.quotaBlocked) {
+            setExportWarning(
+                `Storage is nearly full — free space before exporting. Needs about ${formatBytes(res.neededBytes)}, ` +
+                `${res.availableBytes !== null ? formatBytes(res.availableBytes) : 'an unknown amount'} available.`,
+                );
+        } else if ('error' in res) {
+            showError(res.error || 'Failed to export database');
+        }
+    };
 
   // ---- Restore from a local backup file --------------------------------
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -239,6 +243,11 @@ export const SyncReadinessView: React.FC = () => {
           Local device storage architecture, offline security status, and multi-device sync metadata.
         </p>
       </div>
+        {/* Backup reminder (Gap 6): persistent "Backup overdue" line — it stays
+            until a backup is taken, with a one-tap export. */
+            {business && (
+          <BackupReminderBanner businessId={business.id} businessName={business.name} compact />
+                )}
 
       {/* Primary Architecture Banner */}
       <div className="p-6 bg-slate-900 text-white rounded-3xl border border-slate-800 shadow-md space-y-4">
@@ -368,6 +377,12 @@ export const SyncReadinessView: React.FC = () => {
           current data is taken automatically first, and the restore rolls back by itself if any
           check fails.
         </p>
+          {exportWarning && (
+          <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl flex items-start gap-3 text-amber-800 text-xs">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">{exportWarning}</p>
+          </div>
+        )}
         {importNotice && (
           <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl flex items-start gap-3 text-amber-800 text-xs">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
