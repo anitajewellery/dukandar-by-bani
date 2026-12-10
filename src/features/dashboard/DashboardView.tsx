@@ -10,6 +10,7 @@ import type { NavTab } from '../../components/layout/AppShell';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
+import { BackupReminderBanner } from '../../components/ui/BackupReminderBanner';
 import { SaleDetailModal } from '../sales/SaleDetailModal';
 import { PurchaseDetailModal } from '../purchases/PurchaseDetailModal';
 import {
@@ -108,6 +109,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
   return (
     <div className="space-y-6 pb-16">
+    {/* Backup reminder (Gap 6): checked on mount — the Dashboard mounts on
+        app open, so this check IS the app-open check. */}
+      {business && (
+        <BackupReminderBanner businessId={business.id} businessName={business.name} />
+      )}
       {/* Top Banner / Welcome */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-3xl border border-slate-200/90 shadow-xs">
         <div className="flex items-center gap-3.5">
